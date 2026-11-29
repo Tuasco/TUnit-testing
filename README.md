@@ -1,4 +1,4 @@
-# TUnit, the underdog C# testing suite
+# TUnit, the underdog C# unit testing suite
 
 ## Abstract
 
@@ -53,11 +53,95 @@ In the next section, we will see how TUnit utilises these features to improve te
 
 ### Dependency Injection and mocking
 
-The flavour of C# commonly used heavily depends on [Dependency Injection](https://www.youtube.com/watch?v=J1f5b4vcxCQ). Not as much as Java and its `FeatureAbstractFactoryProviderFactory` tough.
+The flavour of C# commonly used heavily depends on [Dependency Injection](https://www.youtube.com/watch?v=J1f5b4vcxCQ). Not as much as Java and its `FeatureAbstractFactoryProviderFactory` tough 👀.
 
 Let's take an example and work from it. Suppose we have a good old Todo Web API app, without authentication. Let's only say we have a couple of endpoints to implement basic CRUD operations:
-- [GET] `/api/{guid}` to get an element
-- [GET] `/api/all/{window}` to get a list of 50 elements in window (0 means elements 1-50, 1 means 51-100, etc)
-- [POST] `/api/new` to create a new element
-- [PATCH] `/api/{guid}` to update an element
-- [DELETE] `/api/{guid}` to remove an element
+- \[GET\] `/api/{guid}` to get an element
+- \[GET\] `/api/all/{window}` to get a list of 50 elements in window (0 means elements 1-50, 1 means 51-100, etc)
+- \[POST\] `/api/new` to create a new element
+- \[PATCH\] `/api/{guid}` to update an element
+- \[DELETE\] `/api/{guid}` to remove an element
+
+A proposed implementation of such an app can be found in this repo under the [Api](https://github.com/Tuasco/TUnit-testing/tree/main/Api) folder.
+
+In [ApiController.cs](https://github.com/Tuasco/TUnit-testing/tree/main/Api), you can find a class that takes arguments:
+
+```csharp
+public class ApiController(DatabaseContext db) : ControllerBase
+{
+    ...
+}
+```
+
+This is syntax sugar for Dependency Injection. You basically say "Hey, so I want an object of type DatabaseContext called db that I can use everywhere inside my class". If you register that object - a service in C#'s own words - you can be sure that it will be available for you at runtime. This is similar to how fixtures work in pytest.
+
+Although it isn't the case here, you can see an injected type as an interface. It exposes the methods, properties and other objects it contains but not their implementation details. For a relational database, you will always have *Add*, *Delete*, *Find*, *Where*, and other such operations. DatabaseContext promises you these, but do not tell you how they are implemented. In practice, behind this abstraction could sit *SQLite*, *PostgreSQL*, *SqlServer*, *an In-Memory database* or anything else.
+
+**This is perfect for mocking**: In a test bench, you don't want to use your production database. You might to use another type of database. This makes it trivially easy.
+
+### The test plan
+
+Let's start by defining what we want to test. For each endpoint, we will write two tests: a **happy path** where everything goes right, and a **sad path** where something goes wrong. These ten tests will be implemented identically in each framework (xUnit, TUnit, ...) so we can compare them on equal footing.
+
+#### \[GET\] `/api/{guid}` — get an element
+- **Happy path**: Get_ExistingTodo_Returns200WithBody()
+- **Sad path**: Get_UnknownTodo_Returns204()
+
+#### \[GET\] `/api/all/{window}` — list elements
+- **Happy path**: GetAll_WindowZero_Returns50TodosInOrder()
+- **Sad path**: GetAll_WindowBeyondData_Returns200WithEmptyList()
+
+#### \[POST\] `/api/new` — create an element
+- **Happy path**: Create_ValidTodo_Returns200AndPersists()
+- **Sad path**: Create_TitleTooLong_Returns400()
+
+#### \[PATCH\] `/api/{guid}` — update an element
+- **Happy path**: Update_ExistingTodo_Returns200WithUpdatedValues()
+- **Sad path**: Update_UnknownTodo_Returns204()
+
+#### \[DELETE\] `/api/{guid}` — remove an element
+- **Happy path**: Delete_ExistingTodo_Returns200AndRemovesIt()
+- **Sad path**: Delete_UnknownTodo_Returns204()
+
+For each tested framework we will create a new project with the naming template `[Framework_Name]Tests` and create one file per API endpoint. We should end up with at least 5 files and at least 2 methods (the happy and sad path tests) per file.
+
+We will also follow some sort of recognised documentation for each implemented framework.
+
+### XUnit
+
+XUnit is one of the industry standards when it comes to C# testing. Many books, including "Adewole, A. (2018). C# and .NET Core Test-Driven Development (1st ed.). Packt Publishing." - one I'm familiar with - introduce testing in C# with examples written with xUnit.
+
+The default pattern is to start a fresh application [TodoApiFactory.cs](https://github.com/Tuasco/TUnit-testing/blob/main/XUnitTests/TodoApiFactory.cs) per test class. This is what has been done here. In the constructor of each test class, a new WebHost is created (which is basically equivalent to a new app instance) and uses a new Guid, meaning a brand new in-memory database.
+
+Since xUnit instantiates a new test class for each `Fact` in it (thus executing the constructor), it effectively restarts the app for each test. This is particularly slow, although it has the benefit of starting fresh for every test.
+
+### TUnit
+
+The project structure mirrors the xUnit one: [TUnitTests/](https://github.com/Tuasco/TUnit-testing/tree/main/TUnitTests) contains the same five endpoint files with the same ten test methods. The assertion style is the main surface difference:
+
+```csharp
+[Fact]            -> [Test]
+Assert.Equal(...) -> await Assert.That(x).IsEqualTo(y)
+```
+
+The lifecycle is where the two frameworks diverge. In TUnit, a `[ClassDataSource<T>]` attribute injects a dependency into the test class. With the default `SharedType.None`, TUnit creates a **new instance of that dependency for every single test** — exactly what we want here. Each test therefore gets its own [TodoApiFactory.cs](https://github.com/Tuasco/TUnit-testing/blob/main/TUnitTests/TodoApiFactory.cs), its own fresh `Guid`-keyed InMemory database, and its own `HttpClient`. No shared mutable state for the parallel runner to trip over.
+
+Because TUnit runs tests in parallel by default, sharing one factory across a class and wiping the database between tests would be flaky — two tests could reset and seed the same DB at the same time. The per-test factory pattern trades some startup cost for correctness under parallelism.
+
+One practical difference is how you invoke the tests. TUnit projects are executables that host themselves via Microsoft.Testing.Platform, so the natural command is:
+
+```bash
+dotnet run --project TUnitTests/TUnitTests.csproj
+```
+
+`dotnet test` can run MTP projects too, but on the .NET 10+ SDK it requires a solution-level `global.json` opting into the MTP runner. That would break the VSTest-based `XUnitTests` project sitting in the same solution, so we stick to `dotnet run` for TUnit here.
+
+Also note that the tests are run JIT, not Native AOT in this instance. The reason is that each test needs an `WebApplicationFactory`, which under the hood relies a lot on reflection, unavailable for AOT. You might ask why not use it to its full capabilities and choose a project that can be tested with AOT, and there are two reasons:
+- I am most familiar with writing web apps, so that's what I went with.
+- This is an apples to apples comparison. In the xUnit tests, one faster pattern would be to inject one `WebApplicationFactory` and reset the database before each test, which when tested in local was faster than the current implementation. The main differences in the tests is the use of MTP for TUnit versus VSTest for xUnit, which shouldn't make much of a difference, and the full parallelisation offered by TUnit.
+
+### Quick comparison
+
+With all the arguments towards TUnit, I sincerely thought that it would be at least twice faster than xUnit. We can also see the results of a more complete comparison on [TUnit's website](https://tunit.dev/docs/benchmarks) "TUnit (to-date). Performance Benchmarks", which offers an open-source implementation of a comparison between TUnit and other frameworks (including xUnit v3 with Native AOT and MTP).
+
+As per my observations, xUnit ended up being about 200ms faster in real-world time. In CPU time, TUnit took 18s in comparison to xUnit's 8s.

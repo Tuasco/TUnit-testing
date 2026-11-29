@@ -1,3 +1,5 @@
 <Solution>
-  <Project Path="Api\Api.csproj" />
+  <Project Path="Api/Api.csproj" />
+  <Project Path="TUnitTests/TUnitTests.csproj" />
+  <Project Path="XUnitTests/XUnitTests.csproj" />
 </Solution>
