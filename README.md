@@ -6,7 +6,7 @@
 
 ### The JIT vs AOT duality
 
-C# and [dotnet](https://dotnet.microsoft.com/en-us/) (the C# SDK and runtime), at least by default, are all about JIT. It stands for Just In Time and refers to a compilation and execution philosophy that turns C# into something halfway between a compiled and a parsed programming language.
+C# and [dotnet](https://dotnet.microsoft.com/en-us/) (the C# SDK and runtime), at least by default, are all about **JIT**. It stands for Just In Time and refers to a compilation and execution philosophy that turns C# into something halfway between a compiled and a parsed programming language.
 
 It works as follows:
 - Compile the code down to IR (Intermediate Representation)
@@ -15,7 +15,7 @@ It works as follows:
 
 This keeps C# fast to both compile and to execute and allows to simply and efficiently provide features like reflection and garbage collection.
 
-C# is also capable of Native AOT (Ahead Of Time) compilation, which is basically compiling the code down to machine code for each system (architecture and OS) independently and produce self-sufficient binary files (the executable + objects). When you need high-performance computation, you need to use specific features of C#, like [stackalloc](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/stackalloc) (which bypasses the Garbage Collector), AOT and others we will get into next.
+C# is also capable of **Native AOT** (Ahead Of Time) compilation, which is basically compiling the code down to machine code for each system (architecture and OS) independently and produce self-sufficient binary files (the executable + objects). When you need high-performance computation, you need to use specific features of C#, like [stackalloc](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/stackalloc) (which bypasses the Garbage Collector), AOT and others we will get into next.
 
 ### Source Generation
 
@@ -25,20 +25,20 @@ Although this technique has exited for a long time (since dotnet 5, which came o
 
 ### The thread pool
 
-One of C#'s strengths is its thread pool. It is a very powerful and easy-to-use feature that allows you to run functions concurrently or in parallel without worrying too much about thread safety and scaling. This core feature also applies when using Native AOT.
+One of C#'s strengths is its thread pool. It is a very powerful and easy-to-use feature that allows you to run functions concurrently or in parallel using [`async` and `await`](https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/) without worrying too much about thread safety and scaling. This core feature also applies when using Native AOT.
 
 ### Testing platforms
 
-Unlike testing frameworks that help you define your tests, testing platforms manage the testing environment. They let you:
+Unlike testing frameworks that help you define your tests, testing platforms manage the **testing environment**. They let you:
 - Host the tests on one process
 - Control the testing process
 - Expose tests to the IDE (works amazingly well with Visual Studio and JetBrains Rider).
 
-Historically, MSTest is THE official and viable testing platform for C#. Since the shift to dotnet Core in 2016, this platform started showing shortcomings. MTP was later created in 2024 to replace it. It added diagnostics, lowered overheads, added controls and options but most importantly added Native AOT support.
+Historically, **VSTest** is THE official and viable testing platform for C#. Since the shift to dotnet Core in 2016, this platform started showing shortcomings. **MTP** was later created in 2024 to replace it. It added diagnostics, lowered overheads, added controls and options but most importantly added Native AOT support.
 
 ### TUnit
 
-Let's review the elements we introduced so far, and figure out how TUnit finds its place amongst it all.
+Let's review the elements we've introduced so far, and figure out how TUnit finds its place amongst it all.
 
 If you want your C# application to be fast, lightweight and native (you do not need to install a program to run your app, in this case dotnet), you want to avoid using some features, mostly JIT and reflection. You also want to parallelise using `async` and `await` and Tasks, which is very easy in C# (in my opinion even easier than in Go).
 
@@ -55,7 +55,7 @@ In the next section, we will see how TUnit utilises these features to improve te
 
 The flavour of C# commonly used heavily depends on [Dependency Injection](https://www.youtube.com/watch?v=J1f5b4vcxCQ). Not as much as Java and its `FeatureAbstractFactoryProviderFactory` tough 👀.
 
-Let's take an example and work from it. Suppose we have a good old Todo Web API app, without authentication. Let's only say we have a couple of endpoints to implement basic CRUD operations:
+Let's take an example and work from it. Suppose we have a good old **Todo Web API**, without authentication. Let's only say we have a couple of endpoints to implement basic CRUD operations:
 - \[GET\] `/api/{guid}` to get an element
 - \[GET\] `/api/all/{window}` to get a list of 50 elements in window (0 means elements 1-50, 1 means 51-100, etc)
 - \[POST\] `/api/new` to create a new element
@@ -136,7 +136,7 @@ dotnet run --project TUnitTests/TUnitTests.csproj
 
 `dotnet test` can run MTP projects too, but on the .NET 10+ SDK it requires a solution-level `global.json` opting into the MTP runner. That would break the VSTest-based `XUnitTests` project sitting in the same solution, so we stick to `dotnet run` for TUnit here.
 
-Also note that the tests are run JIT, not Native AOT in this instance. The reason is that each test needs an `WebApplicationFactory`, which under the hood relies a lot on reflection, unavailable for AOT. You might ask why not use it to its full capabilities and choose a project that can be tested with AOT, and there are two reasons:
+Also note that the tests are run **JIT, not Native AOT** in this instance. The reason is that each test needs an `WebApplicationFactory`, which under the hood relies a lot on reflection, unavailable for AOT. You might ask why not use it to its full capabilities and choose a project that can be tested with AOT, and there are two reasons:
 - I am most familiar with writing web apps, so that's what I went with.
 - This is an apples to apples comparison. In the xUnit tests, one faster pattern would be to inject one `WebApplicationFactory` and reset the database before each test, which when tested in local was faster than the current implementation. The main differences in the tests is the use of MTP for TUnit versus VSTest for xUnit, which shouldn't make much of a difference, and the full parallelisation offered by TUnit.
 
@@ -144,4 +144,38 @@ Also note that the tests are run JIT, not Native AOT in this instance. The reaso
 
 With all the arguments towards TUnit, I sincerely thought that it would be at least twice faster than xUnit. We can also see the results of a more complete comparison on [TUnit's website](https://tunit.dev/docs/benchmarks) "TUnit (to-date). Performance Benchmarks", which offers an open-source implementation of a comparison between TUnit and other frameworks (including xUnit v3 with Native AOT and MTP).
 
-As per my observations, xUnit ended up being about 200ms faster in real-world time. In CPU time, TUnit took 18s in comparison to xUnit's 8s.
+As per my observations, xUnit ended up being about 200ms faster in real-world time (around the 3s mark). In CPU time, TUnit took 18s in comparison to xUnit's 8s.
+
+## Parallelisation of tests
+
+### Research findings
+
+According to "Parry et al. (2021). A Survey of Flaky Tests.", citing: "Issues regarding asynchronicity and concurrency appear to be the leading causes of flaky tests".
+
+Particularly, **Concurrency** and **Asynchronous Wait** are most common. Respectively:
+- "Test that invokes multiple threads interacting in an unsafe or unanticipated manner. Flakiness is caused by, for example, race conditions resulting from implicit assumptions about the ordering of execution, leading to deadlocks in certain test runs."
+- "Test makes an asynchronous call and does not explicitly wait for it to finish before evaluating assertions, typically using a fixed time delay instead. Results may be inconsistent in executions where the asynchronous call takes longer than the specified time to finish, leading to the flakiness."
+
+We will focus on those two statements in the next part.
+
+### TUnit's approach of parallelisation
+
+Let's start by the second statement, as it is the easiest one to solve. Using `Task`, `async` and `await` - which are **idiomatic C#** - that scenario is simply not possible. Under the hood, the language deals with OS-level thread that are observed. The language itself can be trusted here. Of course the developer would have to use those, but it would low-key be freaky not to.
+
+Let's focus on the first statement, which boils down to shared state (shared as in used by multiple tests that run in parallel).
+
+#### Opt-in sharing
+
+TUnit injects a fresh instance in each field for each test. If you want to share an instance, you would use `[ClassDataSource<T>]`.
+
+Using this, you tell TUnit that you introduce shared state and personally manage it.
+
+#### Order and Dependence
+
+You can annotate tests with `[Order]` and `[DependsOn]` to control the order of tests and limit the overlap. The latter is especially powerful because it keeps the parallelism but only makes sure certain tests do not overlap.
+
+#### Disable Parallelisation
+
+You can mark certain tests as `[NotInParallel]`. You can also use a constraint key (something like `[NotInParallel("unique_key")]`) to say that certain tests of a group cannot run in parallel, but only restrict those.
+
+For example, you have a couple of tests that cannot run at the same time as one another, but they can still run alongside other tests. This is the perfect scenario for the keyed `[NotInParallel]` keyword.
