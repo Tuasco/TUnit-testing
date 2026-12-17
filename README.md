@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-TODO
+TUnit is a C# testing framework built on Microsoft.Testing.Platform (MTP) that is designed for speed: it supports Native AOT, uses source generation instead of reflection where possible, and runs tests in parallel by default. In a small benchmark of an ASP.NET Core Todo API (10 tests, identical across frameworks), it was only slightly faster than xUnit in real time (~100ms, about 1.7s total) and used more CPU time. Each TUnit test gets its own isolated app factory and in-memory database, so parallelism stays safe. The gains are modest here because this test setup is JIT-based and doesn't use TUnit's full strengths. Stronger comparisons can be found on TUnit's own website and trusted.
 
 ## Introduction
 
