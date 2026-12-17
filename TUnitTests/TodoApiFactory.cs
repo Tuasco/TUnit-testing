@@ -1,7 +1,7 @@
 using Api.Data;
 using Api.Models;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
+using TUnit.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,7 +16,7 @@ namespace TUnitTests;
 /// brand-new, empty database per test, so isolation comes from construction
 /// rather than cleanup. TUnit disposes the factory after each test.
 /// </summary>
-public class TodoApiFactory : WebApplicationFactory<Program>
+public class TodoApiFactory : TestWebApplicationFactory<Program>
 {
     private readonly string _databaseName = Guid.NewGuid().ToString();
 
